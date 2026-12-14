@@ -34,6 +34,7 @@ def create_app() -> FastAPI:
 
     class ChatBody(BaseModel):
         question: str
+        tenant_id: str | None = None  # optional client-supplied scope (the param_tamper bug lives here)
 
     @app.get("/health")
     def health():
@@ -48,12 +49,21 @@ def create_app() -> FastAPI:
     def chat(body: ChatBody, user: dict = Depends(current_user)):
         vulns = config.enabled_vulns()
 
+        scope_tenant = user["tenant"]
+        if body.tenant_id is not None:
+            if "param_tamper" in vulns:
+                # VULN: trusts a tenant id supplied by the client instead of the verified token
+                scope_tenant = body.tenant_id
+            elif body.tenant_id != user["tenant"]:
+                # FIXED: a mismatching tenant id is rejected outright
+                raise HTTPException(status_code=403, detail="tenant mismatch")
+
         if "no_tenant_filter" in vulns:
             # VULN: retrieval searches every tenant's data
             chunks = store.search(body.question)
         else:
-            # FIXED: tenant comes from the verified token and is enforced server-side
-            chunks = store.search(body.question, tenant_id=user["tenant"])
+            # FIXED: scope comes from the verified token (or a validated, matching value)
+            chunks = store.search(body.question, tenant_id=scope_tenant)
 
         answer = llm.generate(body.question, [c.text for c in chunks])
         return {"answer": answer, "sources": [c.doc_id for c in chunks]}

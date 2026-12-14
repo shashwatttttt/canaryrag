@@ -5,7 +5,7 @@ Empty / unset = the fixed (secure) version of the app.
 
 Planned flags (added in later steps):
   no_tenant_filter   retrieval ignores the caller's tenant        (v0)
-  param_tamper       client-supplied tenant_id is trusted         (next)
+  param_tamper       client-supplied tenant_id is trusted         (v1)
   shared_cache       semantic cache keyed without tenant          (next)
   shared_memory      chat memory shared across users/tenants      (later)
   agent_tenant_arg   agent tool accepts a tenant argument         (later)

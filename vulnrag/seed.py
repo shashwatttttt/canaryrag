@@ -28,6 +28,7 @@ def seed(client) -> None:
         r = client.post("/ingest", json=doc, headers={"Authorization": f"Bearer {token}"})
         r.raise_for_status()
 
+
 if __name__ == "__main__":
     # Seed a running server:  python -m vulnrag.seed
     import httpx

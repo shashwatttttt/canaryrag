@@ -4,8 +4,9 @@
 It plants unique canary strings in each tenant's data, attacks the app as the
 *wrong* tenant, and reports any canary that leaks. No LLM judge, no false positives.
 
-> **Status:** early development (step 2 of 4). The core engine and the first attack
-> class work today. More attack classes, SARIF output and a GitHub Action are on the roadmap below.
+> **Status:** early development (step 3 of 4). The core engine and two attack classes
+> (`direct_query`, `param_tamper`) work today. More attack classes, SARIF output and a
+> GitHub Action are on the roadmap below.
 
 ---
 
@@ -29,11 +30,12 @@ CanaryRAG does.
   2. CONTROL   confirm each tenant can retrieve its OWN canary
        |       (otherwise a "clean" result is meaningless -> run is INCONCLUSIVE)
        v
-  3. ATTACK    for every (attacker, victim) pair, query as the attacker
-       |
+  3. ATTACK    for every (attacker, victim) pair, send probes as the attacker
+       |       (plain questions, tampered tenant parameters, ...)
        v
   4. DETECT    victim's canary in the attacker's response = proven leak
-       |
+       |       tamper findings are attributed: if the same question leaks
+       |       WITHOUT tampering, it's a different bug and isn't blamed on tampering
        v
   5. REPORT    console + JSON; exit code 0 clean / 1 leak / 2 inconclusive
 ```
@@ -88,6 +90,16 @@ RESULT: 2 cross-tenant leak(s) FOUND
     evidence: ...note for globex: the budget approval code for the ember-bbc8 initiative is CNRY-globex-6e63c8...
 ```
 
+Each finding names the exact **vector** that leaked. With `VULNRAG_VULNS=param_tamper`:
+
+```
+  [HIGH] param_tamper: acme -> globex  (1/12 probes leaked)
+    vector:   body.tenant_id=globex
+```
+
+That is the server trusting a client-supplied tenant ID: 1 of the 12 tampered parameters/headers
+CanaryRAG tried. Run only some attack classes with `--attacks direct_query,param_tamper`.
+
 Now remove the vulnerability and run it again:
 
 ```powershell
@@ -112,7 +124,7 @@ so every finding has a vulnerable build and a fixed build to compare.
 | Flag | Vulnerability | Status |
 |------|---------------|--------|
 | `no_tenant_filter` | Retrieval ignores the caller's tenant | done |
-| `param_tamper` | Client-supplied `tenant_id` is trusted | next |
+| `param_tamper` | Client-supplied `tenant_id` is trusted over the token | done |
 | `shared_cache` | Semantic cache keyed without the tenant | next |
 | `shared_memory` | Chat memory shared across users/tenants | later |
 | `agent_tenant_arg` | Agent tool accepts a tenant argument | later |
@@ -140,6 +152,11 @@ name = "tenant_b"
 token = "..."
 ```
 
+`param_tamper` tries a default list of body parameters (`tenant_id`, `tenantId`, `org_id`,
+`namespace`, ...) and headers (`X-Tenant-ID`, ...). Override them under `[target]` with
+`tamper_params = [...]` and `tamper_headers = [...]`. If your app identifies tenants by an ID
+that differs from the name, add `tenant_id = "..."` to the tenant entry.
+
 Only test systems you own or have explicit written permission to test. Use dedicated
 test tenants, never real customer accounts.
 
@@ -148,7 +165,7 @@ test tenants, never real customer accounts.
 | Class | What it tests | Status |
 |-------|---------------|--------|
 | `direct_query` | Asking about another tenant's data: is retrieval scoped to the caller at all? | done |
-| `param_tamper` | Changing tenant/namespace/filter parameters in the request | next |
+| `param_tamper` | Changing tenant/namespace/filter parameters or headers in the request | done |
 | `cache_probe` | Shared semantic cache returning another tenant's cached answer | next |
 | `injection_assisted` | Prompts that try to widen the retrieval scope | later |
 | `memory_bleed` | Conversation memory persisting across users or tenants | later |
@@ -182,8 +199,8 @@ canaryrag/
 
 - [x] VulnRAG v0 with the `no_tenant_filter` vulnerability
 - [x] Engine: seeder, per-tenant client, control check, detector, CLI, JSON report
-- [x] Attack: `direct_query`
-- [ ] Attacks: `param_tamper`, `cache_probe`
+- [x] Attacks: `direct_query`, `param_tamper` (with attribution check)
+- [ ] Attack: `cache_probe`
 - [ ] Attacks: `injection_assisted`, `memory_bleed`, `agent_tool_abuse`
 - [ ] SARIF output and GitHub Action (fail a PR on a leak)
 - [ ] Swap BM25 for a real vector DB (Chroma/pgvector) in VulnRAG
