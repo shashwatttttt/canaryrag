@@ -1,0 +1,18 @@
+[project]
+name = "canaryrag"
+version = "0.1.0"
+description = "Tenant-isolation tester for multi-tenant RAG and agent apps"
+requires-python = ">=3.10"
+dependencies = ["fastapi", "uvicorn", "httpx"]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["vulnrag", "canaryrag"]
