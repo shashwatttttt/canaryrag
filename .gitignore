@@ -20,3 +20,5 @@ report.json
 .idea/
 .DS_Store
 Thumbs.db
+*.sarif
+canaryrag-report.json

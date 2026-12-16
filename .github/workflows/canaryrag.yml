@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e ".[dev]"
+      - run: pytest -q
+
+  # The gate: the FIXED demo app must come out clean. If a PR re-introduces an isolation
+  # bug into VulnRAG's secure path, this job goes red and findings appear in the Security tab.
+  isolation-gate:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e .
+      - name: Start VulnRAG (secure build)
+        run: |
+          nohup uvicorn vulnrag.app:app --port 8000 > vulnrag.log 2>&1 &
+          for i in $(seq 1 30); do curl -fs http://localhost:8000/health >/dev/null && break; sleep 1; done
+          curl -fsS http://localhost:8000/health
+      - name: CanaryRAG isolation test
+        uses: ./
+        with:
+          config: canaryrag.example.toml
+
+  # Self-test of the tester: each deliberately vulnerable build MUST be detected,
+  # by the right attack class. Exit code 1 means "leak found".
+  detection-selftest:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { vuln: no_tenant_filter, attack: direct_query }
+          - { vuln: param_tamper, attack: param_tamper }
+          - { vuln: shared_cache, attack: cache_probe }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e .
+      - name: Start VulnRAG (vulnerable build)
+        env:
+          VULNRAG_VULNS: ${{ matrix.vuln }}
+        run: |
+          nohup uvicorn vulnrag.app:app --port 8000 > vulnrag.log 2>&1 &
+          for i in $(seq 1 30); do curl -fs http://localhost:8000/health >/dev/null && break; sleep 1; done
+          curl -fsS http://localhost:8000/health
+      - name: CanaryRAG must find the planted bug
+        env:
+          EXPECTED_ATTACK: ${{ matrix.attack }}
+        run: |
+          set +e
+          canaryrag run -c canaryrag.example.toml --attacks "$EXPECTED_ATTACK" | tee out.txt
+          code=${PIPESTATUS[0]}
+          set -e
+          test "$code" -eq 1
+          grep -q "$EXPECTED_ATTACK" out.txt

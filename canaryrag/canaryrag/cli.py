@@ -2,11 +2,23 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 from .attacks import ATTACK_NAMES, build_attacks
 from .config import load_config
 from .engine import run
 from .report import render_text, write_json
+from .sarif import write_sarif
+
+
+def _repo_relative(path: str) -> str:
+    """GitHub wants repo-relative, forward-slash paths in SARIF locations."""
+    p = Path(path)
+    try:
+        return p.resolve().relative_to(Path.cwd().resolve()).as_posix()
+    except ValueError:
+        return p.name
+
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -15,6 +27,9 @@ def main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("run", help="seed canaries, attack as the wrong tenant, report leaks")
     r.add_argument("-c", "--config", required=True, help="path to canaryrag.toml")
     r.add_argument("--json", metavar="PATH", help="also write a JSON report")
+    r.add_argument("--sarif", metavar="PATH", help="also write SARIF 2.1.0 (for GitHub code scanning)")
+    r.add_argument("--sarif-location", metavar="FILE",
+                   help="repo file SARIF findings are anchored to (default: the config file)")
     r.add_argument("--attacks", metavar="LIST", help=f"comma-separated attack classes (default: all). Available: {', '.join(ATTACK_NAMES)}")
     args = p.parse_args(argv)
 
@@ -31,6 +46,8 @@ def main(argv: list[str] | None = None) -> int:
     print(render_text(res))
     if args.json:
         write_json(res, args.json)
+    if args.sarif:
+        write_sarif(res, args.sarif, _repo_relative(args.sarif_location or args.config))
     return res.exit_code
 
 

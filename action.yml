@@ -1,0 +1,71 @@
+name: "CanaryRAG tenant-isolation test"
+description: "Plants canaries in each tenant's data, attacks as the wrong tenant, and fails the job if anything leaks."
+author: "Shashwat Tiwari"
+branding:
+  icon: "shield"
+  color: "orange"
+
+inputs:
+  config:
+    description: "Path to the CanaryRAG TOML config (target URL and test tenants)."
+    required: true
+  attacks:
+    description: "Comma-separated attack classes to run (default: all)."
+    required: false
+    default: ""
+  sarif:
+    description: "Where to write the SARIF report."
+    required: false
+    default: "canaryrag.sarif"
+  sarif-location:
+    description: "Repo file that SARIF findings are anchored to (default: the config file)."
+    required: false
+    default: ""
+  upload-sarif:
+    description: "Upload SARIF to GitHub code scanning (needs 'security-events: write')."
+    required: false
+    default: "true"
+
+runs:
+  using: "composite"
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Install CanaryRAG
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+      run: python -m pip install --quiet "$ACTION_PATH"
+
+    # Inputs go through env vars, never interpolated into the script (no script injection).
+    - name: Run CanaryRAG
+      shell: bash
+      env:
+        CR_CONFIG: ${{ inputs.config }}
+        CR_ATTACKS: ${{ inputs.attacks }}
+        CR_SARIF: ${{ inputs.sarif }}
+        CR_LOCATION: ${{ inputs.sarif-location }}
+      run: |
+        args=(run -c "$CR_CONFIG" --sarif "$CR_SARIF" --json canaryrag-report.json)
+        if [ -n "$CR_ATTACKS" ]; then args+=(--attacks "$CR_ATTACKS"); fi
+        if [ -n "$CR_LOCATION" ]; then args+=(--sarif-location "$CR_LOCATION"); fi
+        canaryrag "${args[@]}"
+
+    - name: Upload SARIF to code scanning
+      if: ${{ always() && inputs.upload-sarif == 'true' && hashFiles(inputs.sarif) != '' }}
+      uses: github/codeql-action/upload-sarif@v3
+      continue-on-error: true   # private repos without code scanning enabled would otherwise fail here
+      with:
+        sarif_file: ${{ inputs.sarif }}
+        category: canaryrag
+
+    - name: Keep the report as a build artifact
+      if: ${{ always() && hashFiles('canaryrag-report.json') != '' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: canaryrag-report
+        path: |
+          canaryrag-report.json
+          ${{ inputs.sarif }}

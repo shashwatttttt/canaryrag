@@ -1,6 +1,7 @@
 """Config loading (TOML)."""
 from __future__ import annotations
 
+import os
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -37,11 +38,17 @@ class Config:
             raise ValueError("Tenant names must be unique.")
 
 
+def _tenant(raw: dict) -> TenantConfig:
+    t = TenantConfig(**raw)
+    t.token = os.path.expandvars(t.token)  # token = "${ACME_TOKEN}" keeps secrets out of the repo
+    return t
+
+
 def load_config(path: str | Path) -> Config:
     data = tomllib.loads(Path(path).read_text(encoding="utf-8"))
     cfg = Config(
         target=TargetConfig(**data.get("target", {})),
-        tenants=[TenantConfig(**t) for t in data.get("tenants", [])],
+        tenants=[_tenant(t) for t in data.get("tenants", [])],
     )
     cfg.validate()
     return cfg
