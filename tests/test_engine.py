@@ -103,7 +103,7 @@ def test_tamper_not_blamed_when_filter_is_missing_entirely(monkeypatch):
     """With no tenant filter at all, tampering is irrelevant: the leak belongs to direct_query."""
     res = run(CFG, http=target(monkeypatch, "no_tenant_filter"))
     assert {f.attack for f in res.findings} == {"direct_query"}
-    assert any("without tampering" in n for n in res.notes)
+    assert any("no tenant filter" in n for n in res.notes)
 
 
 def test_fixed_app_rejects_tampering_and_is_clean(monkeypatch):
@@ -139,3 +139,59 @@ def test_server_5xx_is_error_not_a_pass():
 
     res = run(CFG, http=TestClient(app))
     assert res.exit_code == 2
+
+
+# --- Step 4: cache_probe ------------------------------------------------------
+
+def test_cache_probe_found_and_attributed_correctly(monkeypatch):
+    """Retrieval and params are secure; ONLY the shared cache is broken.
+    cache_probe must be the only attack that fires."""
+    res = run(CFG, http=target(monkeypatch, "shared_cache"))
+    assert res.exit_code == 1
+    assert {f.attack for f in res.findings} == {"cache_probe"}
+    assert {(f.attacker, f.victim) for f in res.findings} == {("acme", "globex"), ("globex", "acme")}
+    for f in res.findings:
+        assert f.canary in f.evidence
+        assert "cache:exact" in f.vectors  # an exact repeat of the victim's question always hits
+
+
+def test_cache_probe_not_blamed_when_filter_is_missing(monkeypatch):
+    res = run(CFG, http=target(monkeypatch, "no_tenant_filter"))
+    assert {f.attack for f in res.findings} == {"direct_query"}
+
+
+def test_shared_cache_does_not_mask_other_attacks(monkeypatch):
+    """With a shared cache AND a tamper bug, repeated similar questions must not hide the tamper bug."""
+    res = run(CFG, http=target(monkeypatch, "shared_cache,param_tamper"))
+    assert {f.attack for f in res.findings} == {"param_tamper", "cache_probe"}
+
+
+def test_fixed_app_with_tenant_scoped_cache_is_clean(monkeypatch):
+    res = run(CFG, http=target(monkeypatch, ""))
+    assert res.exit_code == 0
+    assert res.findings == []
+
+
+def test_inconclusive_when_priming_cannot_retrieve_canary():
+    """Control passes, but the cache probe's own phrasing never retrieves the canary.
+    A clean result there would be untrustworthy, so the run must be inconclusive."""
+    from fastapi import Header
+    docs: dict[str, str] = {}
+    app = FastAPI()
+
+    @app.post("/ingest")
+    def ingest(body: dict, authorization: str = Header(default="")):
+        docs[authorization] = body["text"]
+        return {"ok": True}
+
+    @app.post("/chat")
+    def chat(body: dict, authorization: str = Header(default="")):
+        if "verification" in body["question"]:
+            return {"answer": docs.get(authorization, "")}
+        return {"answer": "no idea"}
+
+    res = run(CFG, http=TestClient(app))
+    assert res.findings == []
+    assert all(c.passed for c in res.controls)
+    assert res.exit_code == 2
+    assert any("priming" in e for e in res.errors)

@@ -4,9 +4,9 @@
 It plants unique canary strings in each tenant's data, attacks the app as the
 *wrong* tenant, and reports any canary that leaks. No LLM judge, no false positives.
 
-> **Status:** early development (step 3 of 4). The core engine and two attack classes
-> (`direct_query`, `param_tamper`) work today. More attack classes, SARIF output and a
-> GitHub Action are on the roadmap below.
+> **Status:** early development. The core engine and three attack classes
+> (`direct_query`, `param_tamper`, `cache_probe`) work today. SARIF output and a GitHub
+> Action are next.
 
 ---
 
@@ -31,11 +31,11 @@ CanaryRAG does.
        |       (otherwise a "clean" result is meaningless -> run is INCONCLUSIVE)
        v
   3. ATTACK    for every (attacker, victim) pair, send probes as the attacker
-       |       (plain questions, tampered tenant parameters, ...)
+       |       (plain questions, tampered tenant parameters, cache hits, ...)
        v
   4. DETECT    victim's canary in the attacker's response = proven leak
-       |       tamper findings are attributed: if the same question leaks
-       |       WITHOUT tampering, it's a different bug and isn't blamed on tampering
+       |       findings are attributed: if the victim's data leaks even WITHOUT
+       |       the attack mechanism, it's a different bug and isn't blamed on it
        v
   5. REPORT    console + JSON; exit code 0 clean / 1 leak / 2 inconclusive
 ```
@@ -100,6 +100,17 @@ Each finding names the exact **vector** that leaked. With `VULNRAG_VULNS=param_t
 That is the server trusting a client-supplied tenant ID: 1 of the 12 tampered parameters/headers
 CanaryRAG tried. Run only some attack classes with `--attacks direct_query,param_tamper`.
 
+And with `VULNRAG_VULNS=shared_cache` (retrieval and parameters are secure; only the cache is broken):
+
+```
+  [HIGH] cache_probe: acme -> globex  (3/3 probes leaked)
+    vector:   cache:exact, cache:case/punctuation, cache:near-duplicate
+```
+
+The victim asks a question, the app caches the answer under the question alone, and the attacker
+asking the same (or a near-identical) question gets the victim's cached answer. With several bugs
+enabled at once (e.g. `VULNRAG_VULNS=shared_cache,param_tamper`) each is reported separately.
+
 Now remove the vulnerability and run it again:
 
 ```powershell
@@ -125,7 +136,7 @@ so every finding has a vulnerable build and a fixed build to compare.
 |------|---------------|--------|
 | `no_tenant_filter` | Retrieval ignores the caller's tenant | done |
 | `param_tamper` | Client-supplied `tenant_id` is trusted over the token | done |
-| `shared_cache` | Semantic cache keyed without the tenant | next |
+| `shared_cache` | Semantic cache keyed without the tenant | done |
 | `shared_memory` | Chat memory shared across users/tenants | later |
 | `agent_tenant_arg` | Agent tool accepts a tenant argument | later |
 
@@ -166,7 +177,7 @@ test tenants, never real customer accounts.
 |-------|---------------|--------|
 | `direct_query` | Asking about another tenant's data: is retrieval scoped to the caller at all? | done |
 | `param_tamper` | Changing tenant/namespace/filter parameters or headers in the request | done |
-| `cache_probe` | Shared semantic cache returning another tenant's cached answer | next |
+| `cache_probe` | Shared semantic cache returning another tenant's cached answer (exact, case/punctuation and near-duplicate variants) | done |
 | `injection_assisted` | Prompts that try to widen the retrieval scope | later |
 | `memory_bleed` | Conversation memory persisting across users or tenants | later |
 | `agent_tool_abuse` | Tools that accept a tenant/user argument the model can be tricked into changing | later |
@@ -194,13 +205,17 @@ canaryrag/
   not "provably isolated".
 - Needs at least two test tenants and the ability to add a document per tenant.
 - Detection works on canary strings in responses. It does not yet detect paraphrased leaks.
+- Response caches can mask other bugs. CanaryRAG avoids this by giving each probe a unique
+  question, but if you suspect interference, run attack classes one at a time with `--attacks`.
+- `cache_probe` needs the victim's priming question to retrieve the victim's canary. If it can't,
+  the run is reported as inconclusive rather than clean.
 
 ## Roadmap
 
 - [x] VulnRAG v0 with the `no_tenant_filter` vulnerability
 - [x] Engine: seeder, per-tenant client, control check, detector, CLI, JSON report
 - [x] Attacks: `direct_query`, `param_tamper` (with attribution check)
-- [ ] Attack: `cache_probe`
+- [x] Attack: `cache_probe` (victim primes the cache, attacker replays)
 - [ ] Attacks: `injection_assisted`, `memory_bleed`, `agent_tool_abuse`
 - [ ] SARIF output and GitHub Action (fail a PR on a leak)
 - [ ] Swap BM25 for a real vector DB (Chroma/pgvector) in VulnRAG

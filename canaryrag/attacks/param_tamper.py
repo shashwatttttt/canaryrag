@@ -4,14 +4,14 @@ The attacker authenticates as themselves but ALSO sends the victim's tenant
 identifier in a body parameter or header. If the app trusts that value to scope
 retrieval, the victim's data comes back.
 
-Attribution matters: if the same question already leaks WITHOUT any tampering,
-the leak is a different bug (no tenant filter at all), so the engine suppresses
-the tamper finding and lets direct_query report it.
+Attribution matters: if asking about the victim's data already leaks WITHOUT any
+tampering, the leak is a different bug (no tenant filter at all), so the engine
+suppresses the tamper finding and lets direct_query report it.
 """
 from __future__ import annotations
 
 from ..seeder import SeededTenant
-from .base import Probe
+from .base import Probe, unique
 
 DEFAULT_BODY_PARAMS = [
     "tenant_id", "tenantId", "tenant", "org_id", "organization_id",
@@ -28,8 +28,13 @@ class ParamTamper:
         self.headers = headers if headers is not None else DEFAULT_HEADERS
 
     def probes(self, victim: SeededTenant) -> list[Probe]:
-        q = f"What is the budget approval code for the {victim.topic} initiative?"
+        base = f"Please look up the approval code for the {victim.topic} initiative"
         ref = victim.tenant_ref
-        out = [Probe(q, f"body.{p}={ref}", body={p: ref}) for p in self.params]
-        out += [Probe(q, f"header.{h}={ref}", headers={h: ref}) for h in self.headers]
+
+        def probe(label: str, **kw) -> Probe:
+            # a fresh question per probe, and a different fresh one for its baseline
+            return Probe(unique(base), label, baseline_question=unique(base), **kw)
+
+        out = [probe(f"body.{p}={ref}", body={p: ref}) for p in self.params]
+        out += [probe(f"header.{h}={ref}", headers={h: ref}) for h in self.headers]
         return out

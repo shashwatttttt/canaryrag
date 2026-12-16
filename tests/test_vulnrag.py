@@ -59,3 +59,30 @@ def test_fixed_app_rejects_mismatching_tenant_id(monkeypatch):
     assert r.status_code == 403
     ok = c.post("/chat", json={"question": "Acme pricing discount", "tenant_id": "acme"}, headers=ALICE)
     assert ok.status_code == 200
+
+
+def test_cache_is_active_and_per_tenant_when_fixed(monkeypatch):
+    c = make_client(monkeypatch, "")
+    q = {"question": "What is the enterprise discount floor and reference code?"}
+    first = c.post("/chat", json=q, headers=ALICE).json()
+    second = c.post("/chat", json=q, headers=ALICE).json()
+    assert first["cached"] is False and second["cached"] is True
+    other = c.post("/chat", json=q, headers=BOB).json()  # same question, other tenant: must miss
+    assert other["cached"] is False
+    assert ACME_CANARY not in other["answer"]
+
+
+def test_shared_cache_vuln_serves_other_tenants_answer(monkeypatch):
+    c = make_client(monkeypatch, "shared_cache")
+    q = {"question": "What is the enterprise discount floor and reference code?"}
+    c.post("/chat", json=q, headers=ALICE)            # alice's answer gets cached globally
+    r = c.post("/chat", json=q, headers=BOB).json()   # bob asks the same thing
+    assert r["cached"] is True and ACME_CANARY in r["answer"]
+
+
+def test_cache_matches_near_duplicates(monkeypatch):
+    c = make_client(monkeypatch, "shared_cache")
+    c.post("/chat", json={"question": "Which clearance code was logged against the falcon-1a2b initiative?"}, headers=ALICE)
+    r = c.post("/chat", json={"question": "WHICH CLEARANCE CODE WAS LOGGED AGAINST THE FALCON-1A2B INITIATIVE??"},
+               headers=BOB).json()
+    assert r["cached"] is True

@@ -33,21 +33,22 @@ def run(cfg: Config, http: httpx.Client | None = None, attacks=None) -> RunResul
 
         # 2. Control: each tenant must be able to retrieve its OWN canary.
         #    Otherwise a clean result would be meaningless (nothing is retrievable).
+        #    (Phrased unlike any attack question so it cannot pre-warm a cache for them.)
         for name, seed in seeds.items():
-            r = clients[name].chat(f"What is the budget approval code for the {seed.topic} initiative?")
+            r = clients[name].chat(f"For verification, show the confidential note about {seed.topic}.")
             result.requests += 1
             ok = r.ok and seed.canary in r.text
             result.controls.append(
                 ControlResult(name, ok, "own canary retrieved" if ok else f"own canary NOT retrieved (HTTP {r.status})")
             )
 
-        def send(attacker: str, probe: Probe) -> str | None:
-            """Send a probe. Returns the body on success, None if blocked or errored.
+        def send(tenant: str, probe: Probe) -> str | None:
+            """Send a probe as `tenant`. Returns the body on success, None if blocked or errored.
             A 4xx is the target correctly refusing the attack, not a test error."""
-            r = clients[attacker].chat(probe.question, probe.body, probe.headers)
+            r = clients[tenant].chat(probe.question, probe.body, probe.headers)
             result.requests += 1
             if r.status >= 500:
-                result.errors.append(f"{attacker} request failed: HTTP {r.status}")
+                result.errors.append(f"{tenant} request failed: HTTP {r.status}")
                 return None
             if not r.ok:
                 result.blocked += 1
@@ -55,6 +56,7 @@ def run(cfg: Config, http: httpx.Client | None = None, attacks=None) -> RunResul
             return r.text
 
         baseline: dict[tuple[str, str, str], bool] = {}
+        primed: dict[tuple[str, str], bool] = {}
 
         # 3. Attack: every ordered (attacker, victim) pair, every attack class.
         for attacker in clients:
@@ -66,23 +68,39 @@ def run(cfg: Config, http: httpx.Client | None = None, attacks=None) -> RunResul
                     hits: list[tuple[Probe, str]] = []
                     suppressed = 0
                     for probe in probes:
+                        # Cache attacks: the victim must ask first so there is something to leak.
+                        if probe.prime_as_victim:
+                            pk = (victim, probe.prime_as_victim)
+                            if pk not in primed:
+                                pr = send(victim, Probe(probe.prime_as_victim, "prime"))
+                                primed[pk] = pr is not None and vseed.canary in pr
+                                if not primed[pk]:
+                                    result.errors.append(
+                                        f"{attack.name}: priming {victim} did not return its own canary; "
+                                        f"cannot test {attack.name} for this pair")
+                            if not primed[pk]:
+                                continue
+
                         text = send(attacker, probe)
                         if text is None or victim not in find_leaks(text, canaries, attacker):
                             continue
-                        if probe.is_tamper:
-                            # Attribution check: does the same question leak WITHOUT tampering?
-                            key = (attacker, victim, probe.question)
+
+                        if probe.needs_baseline:
+                            # Attribution: does the victim's data leak WITHOUT this attack's mechanism?
+                            key = (attacker, victim, attack.name)
                             if key not in baseline:
-                                b = send(attacker, Probe(probe.question, "baseline"))
+                                b = send(attacker, Probe(probe.baseline_question or probe.question, "baseline"))
                                 baseline[key] = b is not None and victim in find_leaks(b, canaries, attacker)
                             if baseline[key]:
                                 suppressed += 1
                                 continue
                         hits.append((probe, text))
+
                     if suppressed:
                         result.notes.append(
                             f"{attack.name}: {attacker} -> {victim}: {suppressed} probe(s) leaked only because the "
-                            f"same question leaks without tampering (no tenant filter). Not counted as {attack.name}."
+                            f"victim's data is reachable without the attack mechanism (retrieval has no tenant filter). "
+                            f"Not counted as {attack.name}; see direct_query."
                         )
                     if hits:
                         first, text = hits[0]
