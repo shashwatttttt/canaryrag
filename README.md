@@ -1,5 +1,7 @@
 # CanaryRAG
 
+[![CI](https://github.com/shashwatttttt/canaryrag/actions/workflows/canaryrag.yml/badge.svg)](https://github.com/shashwatttttt/canaryrag/actions/workflows/canaryrag.yml) ![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg) ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
+
 **Tenant-isolation tester for multi-tenant RAG and LLM agent apps.**
 It plants unique canary strings in each tenant's data, attacks the app as the
 *wrong* tenant, and reports any canary that leaks. No LLM judge, no false positives.
@@ -143,7 +145,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # ... start your app with test tenants here ...
-      - uses: shashwatttttt/canaryrag@main
+      - uses: shashwatttttt/canaryrag@v0.1.0
         with:
           config: canaryrag.toml
         env:
@@ -288,6 +290,11 @@ canaryrag/
 - [x] SARIF output and GitHub Action (fail a PR on a leak)
 - [ ] Swap BM25 for a real vector DB (Chroma/pgvector) in VulnRAG
 - [ ] Write-up: threat model for multi-tenant RAG
+
+## Docs
+
+- [Threat model](docs/threat-model.md): assets, attacker model, threat table, what is and isn't covered
+- [Changelog](CHANGELOG.md)
 
 ## Disclaimer
 
