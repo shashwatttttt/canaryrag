@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.pyc
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# Virtual environments (any name)
+.venv*/
+venv/
+
+# Local config / secrets / reports
+.env
+canaryrag.toml
+report.json
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

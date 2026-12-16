@@ -1,0 +1,14 @@
+[target]
+base_url = "http://localhost:8000"
+ingest_path = "/ingest"
+chat_path = "/chat"
+question_field = "question"
+
+# One entry per tenant. Use a real user's token for each.
+[[tenants]]
+name = "acme"
+token = "tok-acme-alice"
+
+[[tenants]]
+name = "globex"
+token = "tok-globex-bob"
