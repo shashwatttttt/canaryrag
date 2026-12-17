@@ -2,8 +2,8 @@
 
 [![CI](https://github.com/shashwatttttt/canaryrag/actions/workflows/canaryrag.yml/badge.svg)](https://github.com/shashwatttttt/canaryrag/actions/workflows/canaryrag.yml) ![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg) ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 
-![CanaryRAG finding a leak](docs/found.png)
-![CanaryRAG finding a leak](docs/Clean.png)
+![CanaryRAG finding leaks in the vulnerable build](docs/found.png)
+![CanaryRAG reporting a clean result on the fixed build](docs/clean.png)
 
 **Tenant-isolation tester for multi-tenant RAG and LLM agent apps.**
 It plants unique canary strings in each tenant's data, attacks the app as the
